@@ -194,7 +194,7 @@ const PROC=[
  {id:'glikolisis',nama:'Glikolisis',gol:'katabolisme',lok:'sitoplasma',reaksi:'glukosa → 2 asam piruvat + 2 ATP + 2 NADH',ket:'Tahap awal pemecahan glukosa, tanpa memerlukan oksigen.',contoh:'Tahap pertama pemecahan gula yang terjadi pada hampir semua makhluk hidup, baik ada maupun tidak ada oksigen.'},
  {id:'fermentasi',nama:'Fermentasi',gol:'katabolisme',lok:'sitoplasma',reaksi:'glukosa → 2 etanol + 2CO₂ + 2 ATP (atau 2 asam laktat + 2 ATP)',ket:'Pemecahan glukosa tanpa oksigen dengan hasil ATP sedikit.',contoh:'Adonan roti yang diberi ragi mengembang setelah didiamkan beberapa jam.'},
  {id:'respirasi_aerob',nama:'Respirasi aerob',gol:'katabolisme',lok:'mitokondria',reaksi:'C₆H₁₂O₆ + 6O₂ → 6CO₂ + 6H₂O + ±30–32 ATP + panas',ket:'Pemecahan glukosa secara sempurna dengan oksigen.',contoh:'Setelah berlari, napas kita lebih cepat dan air kapur yang ditiup menjadi lebih keruh.'},
- {id:'siklus_krebs',nama:'Siklus Krebs',gol:'katabolisme',lok:'mitokondria',reaksi:'asetil-KoA → 2CO₂ + NADH + FADH₂ + ATP',ket:'Menguraikan sisa piruvat dan melepaskan CO₂ di matriks mitokondria.',contoh:'Tahap di dalam matriks mitokondria yang melepaskan karbon dari sisa piruvat sebagai CO₂.'},
+ {id:'siklus_krebs',nama:'Siklus Krebs',gol:'katabolisme',lok:'mitokondria',reaksi:'asetil-KoA → 2CO₂ + 3NADH + FADH₂ + ATP',ket:'Menguraikan sisa piruvat dan melepaskan CO₂ di matriks mitokondria.',contoh:'Tahap di dalam matriks mitokondria yang melepaskan karbon dari sisa piruvat sebagai CO₂.'},
  {id:'transpor_elektron',nama:'Rantai transpor elektron',gol:'katabolisme',lok:'mitokondria',reaksi:'NADH + FADH₂ + O₂ → H₂O + banyak ATP',ket:'Menghasilkan ATP terbanyak dan membentuk air dari oksigen.',contoh:'Tahap pada membran dalam mitokondria yang menghasilkan ATP paling banyak dan memerlukan oksigen.'},
 ];
 const PBY=Object.fromEntries(PROC.map(p=>[p.id,p]));
@@ -402,21 +402,28 @@ $('#xrSize').onclick=()=>{xrScale=xrScale<.4?.6:.22;world.scale.setScalar(xrScal
 
 /* ---------- AI ---------- */
 let S=null,aiKind='luring',aiOK=false;
-function aiName(){return aiKind==='claude'?'Claude':aiKind==='gemini'?'Gemini':'bank soal luring'}
+const PROXY=(window.RK_CONFIG&&/^https:\/\/script\.google\.com\//.test(String(window.RK_CONFIG.aiURL||'')))?String(window.RK_CONFIG.aiURL):'';
+const fallbackKind=()=>LS.get('rk_gkey')?'gemini':PROXY?'proxy':'luring';
+function aiName(){return aiKind==='claude'?'Claude':aiKind==='gemini'?'Gemini':aiKind==='proxy'?'Gemini (dosen)':'bank soal luring'}
 function aiChip(){$('#aiLbl').textContent=aiKind==='luring'?'AI: mode luring':'AI: '+aiName();$('#aiDot').classList.toggle('on',aiKind!=='luring')}
 async function initAI(){if(window.claude&&typeof claude.use==='function'){try{S=await claude.use('sample')}catch(e){S=null}}
- aiKind=S?'claude':LS.get('rk_gkey')?'gemini':'luring';aiChip();if(['m3','m4','hasil'].includes(st.screen))render()}
+ aiKind=S?'claude':fallbackKind();aiChip();if(['m3','m4','hasil'].includes(st.screen))render()}
 function parseLoose(t){t=String(t||'').trim();try{return JSON.parse(t)}catch(e){}const f=t.match(/```(?:json)?\s*([\s\S]*?)```/);if(f){try{return JSON.parse(f[1])}catch(e){}}const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a>=0&&b>a)return JSON.parse(t.slice(a,b+1));throw{code:'invalid_json'}}
 async function askJSON(prompt,signal,onText){
  if(aiKind==='claude')return await S.json(prompt,{modelTier:'quick',cache:false,signal,onText:onText||undefined});
  if(aiKind==='gemini'){const key=LS.get('rk_gkey'),model=LS.get('rk_gmodel')||'gemini-flash-latest';
-  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',signal,headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:.9}})});
+  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',signal,headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json'}})});
   if(!r.ok)throw{code:'gemini_'+r.status};const j=await r.json();return parseLoose((j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join(''))}
+ if(aiKind==='proxy'){const r=await fetch(PROXY,{method:'POST',signal,headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({aksi:'ai',media:'Jelajah Metabolisme 3D',prompt})});
+  if(!r.ok)throw{code:'proxy_'+r.status};let j;try{j=await r.json()}catch(e){throw{code:'proxy_format'}}if(j&&j.error)throw{code:'proxy_'+j.error};return parseLoose(j&&j.text)}
  throw{code:'luring'}}
 function aiErr(e){const c=e&&e.code||'';if(c==='cancelled')return'';
- if(['not_granted','sampling_disabled','not_declared','capability_disabled','capability_removed'].includes(c)){aiKind=LS.get('rk_gkey')?'gemini':'luring';aiChip();return'AI tidak diizinkan di tampilan ini, sehingga aplikasi memakai bank soal luring.'}
+ if(['not_granted','sampling_disabled','not_declared','capability_disabled','capability_removed'].includes(c)){aiKind=fallbackKind();aiChip();return'AI tidak diizinkan di tampilan ini, sehingga aplikasi memakai bank soal luring.'}
  if(c==='rate_limited')return'Batas penggunaan AI sedang tercapai. Untuk sementara aplikasi memakai bank soal luring.';
  if(c==='session_expired')return'Sesi Claude berakhir. Masuk kembali, lalu coba lagi.';
+ if(c==='proxy_rate')return'AI sedang ramai dipakai. Untuk sementara dipakai bank soal luring; coba lagi sekitar satu menit lagi.';
+ if(c==='proxy_nokey')return'AI dosen belum diaktifkan (kunci Gemini belum disimpan di Apps Script). Dipakai bank soal luring.';
+ if(c.startsWith('proxy_'))return'AI dosen tidak merespons ('+c.slice(6)+'). Dipakai bank soal luring; Anda dapat mencoba lagi.';
  if(c.startsWith('gemini_'))return'Permintaan ke Gemini gagal ('+c.slice(7)+'). Periksa kunci API di pengaturan AI. Sementara itu dipakai bank soal luring.';
  return'AI gagal menyusun jawaban. Dipakai bank soal luring; Anda dapat mencoba lagi.'}
 function dataAI(){return'OBJEK 3D (id | nama | jenis | proses utama):\n'+STATIONS.map(i=>`${i} | ${BY[i].nama} | ${BY[i].jenis} | ${BY[i].proses||'-'}`).join('\n')+'\n\nPROSES (id | nama | golongan | lokasi | reaksi):\n'+PROC.map(p=>`${p.id} | ${p.nama} | ${p.gol} | ${p.lok||'bukan di sel tumbuhan ini'} | ${p.reaksi}`).join('\n')}
@@ -511,8 +518,8 @@ Refleksi: ${st.hasil.refl||'-'}`}
 const KIRIM=(window.RK_CONFIG&&/^https:\/\/script\.google\.com\//.test(String(window.RK_CONFIG.kirimURL||'')))?String(window.RK_CONFIG.kirimURL):'';
 async function kirimHasil(){const h=st.hasil;if(h.kirim==='busy')return;if(!st.name.trim()||!st.nim.trim()){toast('Isi nama dan NIM terlebih dahulu.');($('#nm2')||$('#ni2'))?.focus();return}
  const r=ringkas();const sec=Math.round(((st.tEnd||Date.now())-(st.t0||Date.now()))/1000);
- const data={media:'Jelajah Metabolisme 3D',kolom:['Nama','NIM','Lama belajar','Tes awal (/15)','Tes akhir (/15)','N-gain','Kategori N-gain','Misi 1: objek dijelajahi','Misi 2: skor (/13)','Misi 3: benar','Misi 4: tantangan benar (/3)','Misi 4: skor penjelasan (/2)','Penjelasan Misi 4','Refleksi',...TES.map((_,i)=>'Awal B'+(i+1)),...TES.map((_,i)=>'Akhir B'+(i+1))],
-  nilai:[st.name.trim().slice(0,120),st.nim.trim().slice(0,40),`${Math.floor(sec/60)} menit ${sec%60} detik`,r.pre,r.post,r.g==null?'':Number(r.g.toFixed(2)),r.kat,r.m1,r.m2,`${st.m3.correct} dari ${st.m3.answered}`,r.m4,st.m4.fb?st.m4.fb.skor:'',st.m4.text.slice(0,1500),h.refl.slice(0,1500),...TES.map((_,i)=>st.pre.items[i]??''),...TES.map((_,i)=>st.post.items[i]??'')]};
+ const data={media:'Jelajah Metabolisme 3D',kolom:['Nama','NIM','Lama belajar','Tes awal (/15)','Tes akhir (/15)','N-gain','Kategori N-gain','Misi 1: objek dijelajahi','Misi 2: skor (/13)','Misi 3: benar','Misi 4: tantangan benar (/3)','Misi 4: skor penjelasan (/2)','Penjelasan Misi 4','Refleksi',...TES.map((_,i)=>'Awal B'+(i+1)),...TES.map((_,i)=>'Akhir B'+(i+1)),'Sumber skor penjelasan Misi 4'],
+  nilai:[st.name.trim().slice(0,120),st.nim.trim().slice(0,40),`${Math.floor(sec/60)} menit ${sec%60} detik`,r.pre,r.post,r.g==null?'':Number(r.g.toFixed(2)),r.kat,r.m1,r.m2,`${st.m3.correct} dari ${st.m3.answered}`,r.m4,st.m4.fb?st.m4.fb.skor:'',st.m4.text.slice(0,1500),h.refl.slice(0,1500),...TES.map((_,i)=>st.pre.items[i]??''),...TES.map((_,i)=>st.post.items[i]??''),st.m4.fb?st.m4.fb.src:'']};
  h.kirim='busy';render();
  try{await fetch(KIRIM,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(data)});h.kirim='ok'}
  catch(e){let ok=false;try{ok=navigator.sendBeacon(KIRIM,new Blob([JSON.stringify(data)],{type:'text/plain;charset=utf-8'}))}catch(_){}h.kirim=ok?'ok':'gagal'}render()}
@@ -522,7 +529,7 @@ const P=$('#panel');
 function steps(){$('#steps').innerHTML=ORDER.map((k,i)=>`<button data-go="${k}" class="${k===st.screen?'on':''} ${i<st.reached?'done':''}" ${i>st.reached?'disabled':''}>${LABEL[k]}</button>`).join('')}
 function quiz(set,obj,next,reveal){return set.map((q,qi)=>`<div class="card"><p class="q">${qi+1}. ${esc(q.q)}</p><div class="opts">${q.o.map((o,oi)=>{let c='opt';if(obj.sel[qi]===oi)c+=' sel';if(obj.done&&reveal){if(oi===q.a)c+=' ok';else if(obj.sel[qi]===oi)c+=' no'}return`<button class="${c}" data-act="tq" data-q="${qi}" data-o="${oi}" ${obj.done?'disabled':''}>${esc(o)}</button>`}).join('')}</div></div>`).join('')+(obj.done?`<div class="fb info">${reveal?`Skor tes akhir Anda: <b>${obj.score}/${set.length}</b>. Jawaban yang benar ditandai hijau.`:'Jawaban tes awal sudah tersimpan. Skor dan kunci jawaban baru ditampilkan setelah tes akhir agar hasil pengukuran tidak terpengaruh.'}</div><div class="row"><button class="btn" data-act="go" data-v="${next}">Lanjut</button></div>`:`<div class="row"><button class="btn" data-act="tsubmit" ${obj.sel.filter(x=>x!=null).length<set.length?'disabled':''}>Kirim jawaban</button><span class="muted">Terjawab ${obj.sel.filter(x=>x!=null).length} dari ${set.length}</span></div>`)}
 function objCard(id){const o=BY[id];const pr=o.proses?PBY[o.proses]:null;return`<div class="card"><h3>${esc(o.nama)}</h3><p class="sub">${esc(o.rumus||o.jenis)}</p><div class="chips"><span class="chip">${esc(o.jenis)}</span>${CAT[id]?`<span class="chip ${CAT[id]==='energi'?'en':''}">${CAT[id]==='energi'?'aliran energi':CAT[id]==='materi'?'daur materi':'energi dan materi'}</span>`:''}${pr?`<span class="chip ${pr.gol==='anabolisme'?'ana':'kat'}">${esc(pr.nama)} · ${pr.gol}</span>`:''}</div>${pr?`<p class="eq">${esc(pr.reaksi)}</p>`:''}<p><b>Peran.</b> ${esc(o.info)}</p><p style="margin:0"><b>Untuk kelas IPA.</b> ${esc(o.ipa)}</p></div>`}
-function aiNote(){return aiKind==='claude'?'AI aktif: Claude (memakai akun Claude Anda; izin diminta pada pemakaian pertama).':aiKind==='gemini'?'AI aktif: Gemini (kunci API di perangkat ini).':'AI belum aktif di tampilan ini; soal diambil dari bank soal luring. Buka melalui claude.ai atau isi kunci Gemini di pengaturan AI.'}
+function aiNote(){return aiKind==='claude'?'AI aktif: Claude (memakai akun Claude Anda; izin diminta pada pemakaian pertama).':aiKind==='gemini'?'AI aktif: Gemini (kunci API di perangkat ini).':aiKind==='proxy'?'AI aktif: Gemini melalui akun dosen. Mahasiswa tidak perlu mengisi kunci apa pun.':'AI belum aktif di tampilan ini; soal diambil dari bank soal luring. Buka melalui claude.ai atau isi kunci Gemini di pengaturan AI.'}
 function meter(lbl,v,max,col,txt){return`<div class="meter"><span>${lbl}</span><span class="tr"><i style="width:${Math.max(0,Math.min(100,v/max*100))}%;background:${col}"></i></span><b>${txt}</b></div>`}
 const SCR={
  intro:()=>`<p class="kick">Biologi Umum · Pendidikan IPA</p><h1>Jelajah Metabolisme 3D</h1>
@@ -635,13 +642,13 @@ $('#arBtn').onclick=arToggle;
 /* ---------- Toast, modal, pengaturan AI ---------- */
 let tt;function toast(m,ms=3200){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),ms)}
 function openAI(){const mb=$('#mBody');mb.innerHTML=`<h2 id="mTitle">Pengaturan AI</h2><p>${esc(aiNote())}</p>
-<p class="muted">Di claude.ai, latihan AI berjalan dengan Claude milik pengguna yang membuka halaman. Jika aplikasi dibuka dari GitHub Pages, isi kunci Gemini API (dapat dibuat gratis di Google AI Studio). Kunci hanya disimpan di peramban perangkat ini; jangan mengisinya di komputer umum.</p>
+<p class="muted">Di claude.ai, latihan AI berjalan dengan Claude milik pengguna yang membuka halaman. Jika aplikasi dibuka dari GitHub Pages dan dosen sudah mengaktifkan AI, mahasiswa tidak perlu mengisi apa pun; cukup tekan Tutup. Kunci Gemini pribadi bersifat pilihan dan hanya disimpan di peramban perangkat ini; jangan mengisinya di komputer umum.</p>
 <label for="gk">Kunci Gemini API</label><input id="gk" type="password" autocomplete="off" value="${esc(LS.get('rk_gkey')||'')}">
 <label for="gm" style="margin-top:10px">Model Gemini</label><input id="gm" type="text" value="${esc(LS.get('rk_gmodel')||'gemini-flash-latest')}">
 <div class="row"><button class="btn" id="gSave">Simpan</button><button class="btn alt" id="gDel">Hapus kunci</button><button class="btn alt" id="gClose">Tutup</button></div>`;
  $('#modal').classList.add('on');$('#gk').focus();
  $('#gSave').onclick=()=>{const k=$('#gk').value.trim();if(k){LS.set('rk_gkey',k);LS.set('rk_gmodel',$('#gm').value.trim()||'gemini-flash-latest');if(aiKind!=='claude')aiKind='gemini'}aiChip();closeM();render();toast(k?'Pengaturan AI disimpan.':'Kunci kosong; tidak ada yang diubah.')};
- $('#gDel').onclick=()=>{LS.del('rk_gkey');if(aiKind==='gemini')aiKind='luring';aiChip();closeM();render();toast('Kunci Gemini dihapus dari perangkat ini.')};
+ $('#gDel').onclick=()=>{LS.del('rk_gkey');if(aiKind==='gemini')aiKind=PROXY?'proxy':'luring';aiChip();closeM();render();toast('Kunci Gemini dihapus dari perangkat ini.')};
  $('#gClose').onclick=closeM}
 function closeM(){$('#modal').classList.remove('on');$('#aiBtn').focus()}
 $('#aiBtn').onclick=openAI;$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeM()});addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#modal').classList.contains('on'))closeM()});
